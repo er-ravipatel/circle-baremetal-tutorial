@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Build Your First Tiny Computer App! – Raspberry Pi Zero 2 W Bare-Metal Tutorial</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.6;
+      margin: 0;
+      padding: 0;
+      background: #f5f5f7;
+      color: #222;
+    }
+    header {
+      background: linear-gradient(135deg, #4f46e5, #6366f1);
+      color: white;
+      padding: 2rem 1.5rem;
+      text-align: center;
+    }
+    header h1 {
+      margin: 0 0 0.5rem 0;
+      font-size: 2rem;
+    }
+    header p {
+      margin: 0.25rem 0;
+    }
+    main {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 1.5rem;
+    }
+    h2, h3, h4 {
+      color: #1f2933;
+      margin-top: 2rem;
+    }
+    code {
+      font-family: "Fira Code", "Consolas", "Menlo", monospace;
+      background: #111827;
+      color: #e5e7eb;
+      padding: 0.1rem 0.3rem;
+      border-radius: 3px;
+      font-size: 0.95em;
+    }
+    pre {
+      background: #111827;
+      color: #e5e7eb;
+      padding: 1rem;
+      border-radius: 6px;
+      overflow-x: auto;
+      font-size: 0.9em;
+    }
+    pre code {
+      background: transparent;
+      padding: 0;
+    }
+    .tag {
+      display: inline-block;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      margin-right: 0.4rem;
+    }
+    .tag-grownup {
+      background: #fee2e2;
+      color: #b91c1c;
+    }
+    .tag-kid {
+      background: #dcfce7;
+      color: #15803d;
+    }
+    .note {
+      background: #e0f2fe;
+      border-left: 4px solid #0284c7;
+      padding: 0.75rem 1rem;
+      border-radius: 4px;
+      margin: 1rem 0;
+      font-size: 0.95em;
+    }
+    .section-block {
+      background: #ffffff;
+      border-radius: 8px;
+      padding: 1.25rem 1.5rem;
+      margin-bottom: 1.5rem;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    }
+    ul {
+      padding-left: 1.4rem;
+    }
+    li {
+      margin-bottom: 0.25rem;
+    }
+    hr {
+      border: 0;
+      border-top: 1px solid #e5e7eb;
+      margin: 2rem 0;
+    }
+    .kbd {
+      display: inline-block;
+      padding: 0.1rem 0.4rem;
+      border-radius: 4px;
+      border: 1px solid #d1d5db;
+      background: #f9fafb;
+      font-size: 0.85em;
+      font-family: inherit;
+    }
+    @media (max-width: 600px) {
+      header h1 {
+        font-size: 1.6rem;
+      }
+      main {
+        padding: 1rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🌱 Build Your First Tiny Computer App!</h1>
+    <p>A Kid-Friendly Bare-Metal Raspberry Pi Zero 2 W Tutorial</p>
+    <p><small>Using Circle C++ Framework – Full File-by-File Instructions</small></p>
+  </header>
+  <main>
+
+    <div class="section-block">
+      <p>
+        <span class="tag tag-grownup">GROWN-UP</span>
+        <span class="tag tag-kid">KID</span>
+        This tutorial is written so a grown-up can set things up once, and then a kid can follow the step-by-step instructions to build and run their very own bare-metal program on a Raspberry Pi Zero 2 W.
+      </p>
+    </div>
+
+    <h2>👨‍👩‍👧 Part A — Grown-ups Set Up the Workshop (One-Time Setup)</h2>
+
+    <div class="section-block">
+      <h3>A1. Create the workspace folder</h3>
+      <p>We’ll keep everything in a clean workspace:</p>
+      <pre><code>mkdir -p ~/workspace/circle-baremetal-tutorial
+cd ~/workspace/circle-baremetal-tutorial
+</code></pre>
+    </div>
+
+    <div class="section-block">
+      <h3>A2. Install required tools (Ubuntu)</h3>
+      <p>Install compiler and build tools:</p>
+      <pre><code>sudo apt update
+sudo apt install -y git make build-essential gcc-arm-none-eabi
+</code></pre>
+    </div>
+
+    <div class="section-block">
+      <h3>A3. Clone Circle into <code>dev/circle</code></h3>
+      <p>Circle is our bare-metal framework “toolbox”.</p>
+      <pre><code>cd ~/workspace/circle-baremetal-tutorial
+mkdir dev
+cd dev
+git clone https://github.com/rsta2/circle.git
+</code></pre>
+
+      <p>Resulting layout:</p>
+      <pre><code>~/workspace/circle-baremetal-tutorial/dev/
+    circle/
+</code></pre>
+    </div>
+
+    <div class="section-block">
+      <h3>A4. Configure Circle for Raspberry Pi Zero 2 W</h3>
+      <p>Zero 2 W is treated as a Pi 3 (RASPPI=3) in 32-bit mode (AARCH=32).</p>
+      <pre><code>cd ~/workspace/circle-baremetal-tutorial/dev/circle
+./configure -r 3
+</code></pre>
+      <p>This creates <code>Config.mk</code> like:</p>
+      <pre><code>PREFIX = arm-none-eabi-
+AARCH  = 32
+RASPPI = 3
+</code></pre>
+    </div>
+
+    <div class="section-block">
+      <h3>A5. Build Circle libraries</h3>
+      <p>Build the Circle core libraries once:</p>
+      <pre><code>cd ~/workspace/circle-baremetal-tutorial/dev/circle
+./makeall
+</code></pre>
+      <p>Now the “toolbox” is ready. The kid can start making their own app.</p>
+    </div>
+
+    <hr>
+
+    <h2>🧒 Part B — Kids Build Their First Tiny App</h2>
+
+    <div class="section-block">
+      <p>
+        <span class="tag tag-kid">KID</span>
+        From here on, you can let the kid type the commands (with supervision). They’ll create folders and files, and see their own code boot on the Pi.
+      </p>
+      <h3>Folder Layout Goal</h3>
+      <pre><code>~/workspace/circle-baremetal-tutorial/dev/
+  circle/                &larr; toolbox (already built)
+  app/
+    zero2w_text_demo/    &larr; the kid&rsquo;s first tiny computer app
+</code></pre>
+    </div>
+
+    <div class="section-block">
+      <h3>B1. Create the app folder</h3>
+      <pre><code>cd ~/workspace/circle-baremetal-tutorial/dev
+mkdir -p app/zero2w_text_demo
+cd app/zero2w_text_demo
+</code></pre>
+    </div>
+
+    <div class="section-block">
+      <h3>B2. Create <code>Makefile</code></h3>
+      <p>This tells the computer how to build the tiny OS.</p>
+
+      <p>Open the file in a text editor:</p>
+      <pre><code>cd ~/workspace/circle-baremetal-tutorial/dev/app/zero2w_text_demo
+nano Makefile
+</code></pre>
+
+      <p>Paste this into <code>Makefile</code>:</p>
+      <pre><code># Tell the app where the Circle framework is
+CIRCLEHOME = ../circle
+
+# Our source files
+OBJS = main.o kernel.o
+
+# Link with Circle library
+LIBS = $(CIRCLEHOME)/lib/libcircle.a
+
+# Include Circle build rules
+include $(CIRCLEHOME)/Rules.mk
+-include $(DEPS)
+</code></pre>
+
+      <p>Save with <span class="kbd">Ctrl</span> + <span class="kbd">O</span>, then press <span class="kbd">Enter</span>, then exit with <span class="kbd">Ctrl</span> + <span class="kbd">X</span>.</p>
+    </div>
+
+    <div class="section-block">
+      <h3>B3. Create <code>kernel.h</code></h3>
+
+      <pre><code>nano kernel.h
+</code></pre>
+
+      <p>Paste:</p>
+      <pre><code>#ifndef _kernel_h
+#define _kernel_h
+
+#include &lt;circle/actled.h&gt;
+#include &lt;circle/koptions.h&gt;
+#include &lt;circle/devicenameservice.h&gt;
+#include &lt;circle/screen.h&gt;
+#include &lt;circle/serial.h&gt;
+#include &lt;circle/exceptionhandler.h&gt;
+#include &lt;circle/interrupt.h&gt;
+#include &lt;circle/timer.h&gt;
+#include &lt;circle/logger.h&gt;
+#include &lt;circle/types.h&gt;
+
+enum TShutdownMode
+{
+    ShutdownNone,
+    ShutdownHalt,
+    ShutdownReboot
+};
+
+class CKernel
+{
+public:
+    CKernel (void);
+    ~CKernel (void);
+
+    boolean Initialize (void);
+    TShutdownMode Run (void);
+
+private:
+    CActLED            m_ActLED;
+    CKernelOptions     m_Options;
+    CDeviceNameService m_DeviceNameService;
+    CScreenDevice      m_Screen;
+    CSerialDevice      m_Serial;
+    CExceptionHandler  m_ExceptionHandler;
+    CInterruptSystem   m_Interrupt;
+    CTimer             m_Timer;
+    CLogger            m_Logger;
+};
+
+#endif
+</code></pre>
+      <p>Save and exit.</p>
+    </div>
+
+    <div class="section-block">
+      <h3>B4. Create <code>kernel.cpp</code></h3>
+
+      <pre><code>nano kernel.cpp
+</code></pre>
+
+      <p>Paste:</p>
+      <pre><code>#include "kernel.h"
+
+#include &lt;circle/device.h&gt;
+#include &lt;circle/startup.h&gt;
+#include &lt;string.h&gt;
+
+static const char FromKernel[] = "kernel";
+
+CKernel::CKernel (void)
+:   m_ActLED(),
+    m_Options(),
+    m_DeviceNameService(),
+    m_Screen (m_Options.GetWidth(), m_Options.GetHeight()),
+    m_Serial(),
+    m_ExceptionHandler(),
+    m_Interrupt(),
+    m_Timer (&m_Interrupt),
+    m_Logger (m_Options.GetLogLevel(), &m_Timer)
+{
+    m_ActLED.Blink (3);
+}
+
+CKernel::~CKernel (void)
+{
+}
+
+boolean CKernel::Initialize (void)
+{
+    boolean bOK = TRUE;
+
+    if (bOK) bOK = m_Screen.Initialize();
+    if (bOK) bOK = m_Serial.Initialize (115200);
+
+    if (bOK)
+    {
+        CDevice *pTarget =
+            m_DeviceNameService.GetDevice (m_Options.GetLogDevice(), FALSE);
+
+        if (!pTarget)
+            pTarget = &m_Screen;
+
+        bOK = m_Logger.Initialize (pTarget);
+    }
+
+    if (bOK) bOK = m_Interrupt.Initialize();
+    if (bOK) bOK = m_Timer.Initialize();
+
+    if (bOK)
+        m_Logger.Write (FromKernel, LogNotice, "CKernel::Initialize() successful");
+    else
+        m_Logger.Write (FromKernel, LogPanic, "CKernel::Initialize() failed");
+
+    return bOK;
+}
+
+static void ScreenPrint (CScreenDevice &screen, const char *text)
+{
+    screen.Write (text, strlen (text));
+}
+
+static void FormatUptime (char *buffer, unsigned size, unsigned seconds)
+{
+    if (size == 0) return;
+
+    const char prefix[] = "Uptime: ";
+    const char suffix[] = " seconds\r\n";
+
+    unsigned pos = 0;
+    unsigned prefix_len = sizeof(prefix)-1;
+
+    if (prefix_len > size-1) prefix_len = size-1;
+    memcpy(buffer+pos, prefix, prefix_len);
+    pos += prefix_len;
+
+    char tmp[16];
+    unsigned tpos = 0;
+
+    if (seconds == 0)
+    {
+        tmp[tpos++] = '0';
+    }
+    else
+    {
+        while (seconds && tpos &lt; sizeof(tmp))
+        {
+            tmp[tpos++] = '0' + (seconds % 10);
+            seconds /= 10;
+        }
+    }
+
+    while (tpos && pos &lt; size-1)
+    {
+        buffer[pos++] = tmp[--tpos];
+    }
+
+    unsigned suffix_len = sizeof(suffix)-1;
+    if (suffix_len > size-1-pos)
+        suffix_len = size-1-pos;
+    memcpy(buffer+pos, suffix, suffix_len);
+    pos += suffix_len;
+
+    buffer[pos] = '\0';
+}
+
+TShutdownMode CKernel::Run (void)
+{
+    ScreenPrint (m_Screen, "\n");
+    ScreenPrint (m_Screen,
+        "=============================================\r\n");
+    ScreenPrint (m_Screen,
+        " Circle v50 - Zero 2 W Text Demo (Tutorial 1)\r\n");
+    ScreenPrint (m_Screen,
+        "---------------------------------------------\r\n");
+    ScreenPrint (m_Screen,
+        " This program:\r\n");
+    ScreenPrint (m_Screen,
+        "  - Initializes HDMI text console\r\n");
+    ScreenPrint (m_Screen,
+        "  - Initializes UART + logger\r\n");
+    ScreenPrint (m_Screen,
+        "  - Shows uptime counter on screen and UART\r\n");
+    ScreenPrint (m_Screen,
+        "---------------------------------------------\r\n\r\n");
+
+    m_Logger.Write (FromKernel, LogNotice,
+                    "Zero 2 W text demo started");
+
+    unsigned lastTime = m_Timer.GetTime();
+    char buffer[128];
+
+    while (1)
+    {
+        while (m_Timer.GetTime() == lastTime) {}
+
+        lastTime = m_Timer.GetTime();
+
+        FormatUptime (buffer, sizeof(buffer), lastTime);
+
+        m_Screen.Write (buffer, strlen(buffer));
+
+        m_Logger.Write (FromKernel, LogNotice,
+                        "Uptime = %u seconds", lastTime);
+    }
+
+    return ShutdownHalt;
+}
+</code></pre>
+
+      <p>Save and exit.</p>
+    </div>
+
+    <div class="section-block">
+      <h3>B5. Create <code>main.cpp</code></h3>
+
+      <pre><code>nano main.cpp
+</code></pre>
+
+      <p>Paste:</p>
+      <pre><code>#include "kernel.h"
+#include &lt;circle/startup.h&gt;
+
+int main (void)
+{
+    CKernel Kernel;
+
+    if (!Kernel.Initialize())
+    {
+        halt();
+        return EXIT_HALT;
+    }
+
+    TShutdownMode Mode = Kernel.Run();
+
+    switch (Mode)
+    {
+    case ShutdownReboot:
+        reboot();
+        return EXIT_REBOOT;
+
+    case ShutdownHalt:
+    default:
+        halt();
+        return EXIT_HALT;
+    }
+}
+</code></pre>
+
+      <p>Save and exit.</p>
+    </div>
+
+    <div class="section-block">
+      <h3>B6. Build the program</h3>
+
+      <pre><code>cd ~/workspace/circle-baremetal-tutorial/dev/app/zero2w_text_demo
+make clean
+make -j4
+</code></pre>
+
+      <p>If it works, you’ll see something like:</p>
+      <pre><code>CPP   main.o
+CPP   kernel.o
+LD    kernel8-32.elf
+DUMP  kernel8-32.lst
+COPY  kernel8-32.img
+WC    kernel8-32.img =&gt; 73564
+</code></pre>
+
+      <p>Check that <code>kernel8-32.img</code> exists:</p>
+      <pre><code>ls -l kernel8-32.img
+</code></pre>
+    </div>
+
+    <hr>
+
+    <h2>💾 B7. Prepare the SD Card</h2>
+
+    <div class="section-block">
+      <div class="note">
+        <strong>Careful:</strong> The following commands must be done on the SD card device only
+        (for example <code>/dev/sdf</code>). Use <code>sudo dmesg</code> to identify it safely first.
+      </div>
+
+      <h3>1. Partition &amp; format (example: SD card is <code>/dev/sdf</code>)</h3>
+      <pre><code>sudo parted /dev/sdf mklabel msdos
+sudo parted -a opt /dev/sdf mkpart primary fat32 1MiB 100%
+sudo mkfs.vfat -F32 /dev/sdf1
+sudo mkdir -p /mnt/sdboot
+sudo mount /dev/sdf1 /mnt/sdboot
+</code></pre>
+    </div>
+
+    <div class="section-block">
+      <h3>2. Copy firmware from Circle</h3>
+      <pre><code>cd ~/workspace/circle-baremetal-tutorial/dev/circle/boot
+make
+sudo cp bootcode.bin start*.elf fixup*.dat /mnt/sdboot/
+</code></pre>
+    </div>
+
+    <div class="section-block">
+      <h3>3. Create <code>config.txt</code></h3>
+      <pre><code>sudo nano /mnt/sdboot/config.txt
+</code></pre>
+
+      <p>Paste:</p>
+      <pre><code>arm_64bit=0
+kernel=kernel8-32.img
+hdmi_force_hotplug=1
+disable_overscan=1
+</code></pre>
+    </div>
+
+    <div class="section-block">
+      <h3>4. Copy your kernel image</h3>
+      <pre><code>cd ~/workspace/circle-baremetal-tutorial/dev/app/zero2w_text_demo
+sudo cp kernel8-32.img /mnt/sdboot/
+sudo sync
+sudo umount /mnt/sdboot
+</code></pre>
+    </div>
+
+    <hr>
+
+    <h2>🚀 B8. Boot on Raspberry Pi Zero 2 W</h2>
+
+    <div class="section-block">
+      <ol>
+        <li>Insert the SD card into the Raspberry Pi Zero 2 W.</li>
+        <li>Connect micro-HDMI from Pi to monitor/TV.</li>
+        <li>(Optional) Connect UART to a USB–TTL adapter for serial logs.</li>
+        <li>Connect the USB power cable to the Pi.</li>
+      </ol>
+
+      <p>You should see:</p>
+      <ul>
+        <li>Green LED blink 3 times (from your program).</li>
+        <li>Text banner on screen, followed by lines like:
+          <pre><code>Uptime: 1 seconds
+Uptime: 2 seconds
+Uptime: 3 seconds
+...</code></pre>
+        </li>
+      </ul>
+
+      <p>This means your bare-metal OS is running!</p>
+    </div>
+
+    <h2>🎉 What You Achieved</h2>
+
+    <div class="section-block">
+      <ul>
+        <li>You built a complete bare-metal program for the Raspberry Pi Zero 2 W.</li>
+        <li>You created all source files (<code>main.cpp</code>, <code>kernel.cpp</code>, <code>kernel.h</code>, <code>Makefile</code>).</li>
+        <li>You compiled them into a <code>kernel8-32.img</code> image.</li>
+        <li>You prepared an SD card with firmware and config.</li>
+        <li>You booted a Raspberry Pi with <strong>no operating system</strong> — just your own code.</li>
+      </ul>
+      <p>Even many adults never try this. This is a huge milestone. 🚀</p>
+    </div>
+
+    <div class="section-block">
+      <h3>Next Steps (Ideas)</h3>
+      <ul>
+        <li>Add your name to the banner text.</li>
+        <li>Change the message to say something fun each second.</li>
+        <li>Later tutorials: add WiFi scanning, USB pendrive detection, picture display, etc.</li>
+      </ul>
+    </div>
+
+  </main>
+</body>
+</html>
