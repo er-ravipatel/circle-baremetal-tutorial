@@ -1,0 +1,9 @@
+# Force 32-bit mode for Pi Zero 2 W / Pi 3-class
+arm_64bit=0
+
+# Our Circle bare-metal kernel
+kernel=kernel8-32.img
+
+# Make HDMI more reliable and remove black borders
+hdmi_force_hotplug=1
+disable_overscan=1
