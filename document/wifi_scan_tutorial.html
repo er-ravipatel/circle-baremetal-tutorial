@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Raspberry Pi Zero 2 W – Circle Bare-Metal WiFi Scan Demo</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.6;
+      max-width: 900px;
+      margin: 2rem auto;
+      padding: 0 1rem 4rem;
+      background: #f7f7fb;
+      color: #222;
+    }
+    h1, h2, h3, h4 {
+      color: #1a237e;
+    }
+    h1 {
+      text-align: center;
+      margin-bottom: 0.2rem;
+    }
+    h1 + p.subtitle {
+      text-align: center;
+      margin-top: 0;
+      color: #555;
+    }
+    code {
+      font-family: "Fira Code", "JetBrains Mono", monospace;
+      font-size: 0.95em;
+    }
+    pre {
+      background: #111;
+      color: #eee;
+      padding: 1rem;
+      border-radius: 6px;
+      overflow-x: auto;
+      font-size: 0.9em;
+    }
+    .note {
+      background: #fff3cd;
+      border-left: 4px solid #ffb300;
+      padding: 0.6rem 0.9rem;
+      margin: 1rem 0;
+      border-radius: 4px;
+    }
+    .warning {
+      background: #ffebee;
+      border-left: 4px solid #c62828;
+    }
+    .ok {
+      background: #e8f5e9;
+      border-left: 4px solid #2e7d32;
+    }
+    ul, ol {
+      margin-left: 1.3rem;
+    }
+    hr {
+      margin: 2rem 0;
+    }
+  </style>
+</head>
+<body>
+
+<h1>Zero2W WiFi Scan Demo (Circle Bare-Metal)</h1>
+<p class="subtitle">From &ldquo;nothing&rdquo; to &ldquo;WiFi scan working on Raspberry&nbsp;Pi Zero&nbsp;2&nbsp;W&rdquo;</p>
+
+<hr />
+
+<h2>0. Big Picture – What are we building?</h2>
+
+<p>We want to run a <strong>bare-metal</strong> program on Raspberry&nbsp;Pi Zero&nbsp;2&nbsp;W (no Linux, no OS) using the
+<a href="https://github.com/rsta2/circle">Circle</a> framework. Our tiny program should:</p>
+
+<ol>
+  <li>Boot directly from SD card as <code>kernel8-32.img</code>.</li>
+  <li>Initialize screen, UART, timer, logger.</li>
+  <li>Initialize the onboard WiFi chip (BCM43436, compatible with Circle’s BCM4343 driver).</li>
+  <li>Every 10 seconds: ask the chip to scan for WiFi networks.</li>
+  <li>Show what is happening on screen (logs) and later parse network list.</li>
+</ol>
+
+<p>Think of it like this:</p>
+
+<ul>
+  <li>The Pi is the <strong>brain</strong>.</li>
+  <li>Circle is the <strong>basic nervous system</strong> (screen, timers, interrupts).</li>
+  <li>The WiFi chip is an <strong>ear</strong> listening for networks.</li>
+  <li>Our program is a <strong>little robot</strong> who tells the ear: &ldquo;Please listen now&rdquo; and then prints what it heard.</li>
+</ul>
+
+<hr />
+
+<h2>1. Project Layout</h2>
+
+<p>We keep our app in:</p>
+
+<pre><code>dev/
+  circle/            &lt;-- Circle framework (Step 50)
+  app/
+    zero2w_wifi_scan/
+      main.cpp
+      kernel.cpp
+      kernel.h
+      Makefile
+</code></pre>
+
+<p>Circle itself provides libraries in <code>lib/</code> and add-ons in <code>addon/</code>.</p>
+
+<hr />
+
+<h2>2. The Minimal App Code</h2>
+
+<h3>2.1 <code>main.cpp</code></h3>
+
+<p>Entry point: set up the kernel and run it.</p>
+
+<pre><code>#include "kernel.h"
+#include &lt;circle/startup.h&gt;
+
+int main(void)
+{
+    CKernel Kernel;
+
+    if (!Kernel.Initialize())
+    {
+        return EXIT_HALT;
+    }
+
+    TShutdownMode mode = Kernel.Run();
+
+    switch (mode)
+    {
+        case ShutdownReboot:
+            return EXIT_REBOOT;
+
+        case ShutdownHalt:
+        default:
+            return EXIT_HALT;
+    }
+}
+</code></pre>
+
+<p>Very small: create <code>CKernel</code>, initialize, then run forever.</p>
+
+<h3>2.2 <code>kernel.h</code></h3>
+
+<p>Here we declare all the hardware helpers we need.</p>
+
+<pre><code>#ifndef _kernel_h
+#define _kernel_h
+
+#include &lt;circle/types.h&gt;
+#include &lt;circle/actled.h&gt;
+#include &lt;circle/koptions.h&gt;
+#include &lt;circle/devicenameservice.h&gt;
+#include &lt;circle/screen.h&gt;
+#include &lt;circle/serial.h&gt;
+#include &lt;circle/exceptionhandler.h&gt;
+#include &lt;circle/interrupt.h&gt;
+#include &lt;circle/timer.h&gt;
+#include &lt;circle/logger.h&gt;
+#include &lt;circle/string.h&gt;
+#include &lt;circle/sched/scheduler.h&gt;  // &lt;-- IMPORTANT: scheduler
+
+#include &lt;wlan/bcm4343.h&gt;            // WiFi driver
+
+enum TShutdownMode
+{
+    ShutdownHalt,
+    ShutdownReboot
+};
+
+// One WiFi network entry (simplified)
+struct SWiFiNetwork
+{
+    char ssid[33];  // SSID plus NUL
+    int  rssi;      // signal strength (dBm, later)
+};
+
+class CKernel
+{
+public:
+    CKernel ();
+    ~CKernel ();
+
+    bool Initialize (void);
+    TShutdownMode Run (void);
+
+private:
+    void DoScanOnce ();
+    void HandleScanResults ();
+    void PrintNetworkList (const SWiFiNetwork *pList, unsigned count);
+
+private:
+    CActLED             m_ActLED;
+    CKernelOptions      m_Options;
+    CDeviceNameService  m_DeviceNameService;
+    CScreenDevice       m_Screen;
+    CSerialDevice       m_Serial;
+    CExceptionHandler   m_ExceptionHandler;
+    CInterruptSystem    m_Interrupt;
+    CTimer              m_Timer;
+    CLogger             m_Logger;
+
+    CScheduler          m_Scheduler;   // &lt;-- Must exist before WLAN
+
+    CBcm4343Device      m_Wlan;        // WiFi device
+
+    u8                  m_ScanBuffer[2048]; // raw scan data
+};
+
+#endif
+</code></pre>
+
+<div class="note">
+  <strong>Why CScheduler?</strong><br />
+  Circle's WiFi driver internally creates tasks and queues. If nobody creates a global <code>CScheduler</code>,
+  the library calls <code>CScheduler::Get()</code> and crashes with: <code>assertion failed: s_pThis != 0</code>.
+  So we add <code>m_Scheduler</code> as a member.
+</div>
+
+<h3>2.3 <code>kernel.cpp</code> (core logic)</h3>
+
+<p>The constructor wires everything up:</p>
+
+<pre><code>#include "kernel.h"
+
+#include &lt;circle/startup.h&gt;
+#include &lt;circle/util.h&gt;
+#include &lt;circle/sysconfig.h&gt;
+
+static const char FromKernel[] = "kernel";
+
+CKernel::CKernel ()
+: m_ActLED(),
+  m_Options(),
+  m_DeviceNameService(),
+  m_Screen (m_Options.GetWidth (), m_Options.GetHeight ()),
+  m_Serial (),
+  m_ExceptionHandler (),
+  m_Interrupt (),
+  m_Timer (&m_Interrupt),
+  m_Logger (m_Options.GetLogLevel (), &m_Timer),
+  m_Scheduler(),
+  m_Wlan ("SD:/firmware/")      // &lt;-- WiFi firmware path on SD card
+{
+}
+
+CKernel::~CKernel ()
+{
+}
+</code></pre>
+
+<div class="note">
+  <strong>Why &quot;SD:/firmware/&quot;?</strong><br />
+  Circle uses a little virtual filesystem. The prefix <code>SD:/</code> means &ldquo;look on the SD card&rdquo;.
+  So the WiFi driver will try files like <code>SD:/firmware/brcmfmac43430-sdio.bin</code> and
+  <code>SD:/firmware/brcmfmac43430-sdio.txt</code>.
+</div>
+
+<h4>Initialize hardware</h4>
+
+<pre><code>bool CKernel::Initialize (void)
+{
+    bool ok = true;
+
+    if (ok) ok = m_Screen.Initialize ();
+    if (ok) ok = m_Serial.Initialize (115200);
+    if (ok) ok = m_Logger.Initialize (&m_Screen);
+    if (ok) ok = m_Interrupt.Initialize ();
+    if (ok) ok = m_Timer.Initialize ();
+
+    if (!ok)
+    {
+        m_Logger.Write (FromKernel, LogPanic, "Initialization failed");
+        return false;
+    }
+
+    m_Logger.Write (FromKernel, LogNotice, "Zero2W WiFi Scan Demo starting...");
+
+    // Initialize WiFi
+    if (!m_Wlan.Initialize ())
+    {
+        m_Logger.Write (FromKernel, LogError, "WLAN Initialize() FAILED");
+        const char *msg = "WLAN Init FAILED\r\n";
+        m_Screen.Write (msg, strlen (msg));
+        return true; // still show something
+    }
+
+    // Show MAC
+    const CMACAddress *pMAC = m_Wlan.GetMACAddress ();
+    if (pMAC != 0)
+    {
+        CString macStr;
+        pMAC-&gt;Format (&macStr);
+
+        m_Logger.Write (FromKernel, LogNotice, "WLAN MAC: %s", (const char *) macStr);
+
+        CString line;
+        line.Format ("WLAN MAC: %s\r\n", (const char *) macStr);
+        m_Screen.Write ((const char *) line, line.GetLength ());
+    }
+
+    const char *msg2 = "Init done. Scanning every 10 seconds...\r\n";
+    m_Screen.Write (msg2, strlen (msg2));
+
+    return true;
+}
+</code></pre>
+
+<h4>Main loop</h4>
+
+<pre><code>TShutdownMode CKernel::Run (void)
+{
+    m_Logger.Write (FromKernel, LogNotice, "Main loop running...");
+
+    unsigned lastScanSec = 0;
+
+    while (1)
+    {
+        unsigned sec = 0;
+        unsigned usec = 0;
+        m_Timer.GetUptime (&sec, &usec);
+
+        // Every 10 seconds: WiFi scan
+        if (sec - lastScanSec &gt;= 10)
+        {
+            lastScanSec = sec;
+            DoScanOnce ();
+        }
+
+        // Blink LED for fun
+        if ((sec % 2) == 0)
+            m_ActLED.On ();
+        else
+            m_ActLED.Off ();
+
+        m_Timer.MsDelay (50);
+    }
+
+    return ShutdownHalt;
+}
+</code></pre>
+
+<h4>Triggering a scan (the fun part)</h4>
+
+<p>At first we tried <code>m_Wlan.Control("scan")</code>, which works on older chips but not on the Zero&nbsp;2&nbsp;W.</p>
+
+<p>Final working version:</p>
+
+<pre><code>void CKernel::DoScanOnce ()
+{
+    m_Logger.Write (FromKernel, LogNotice,
+                    "Sending WiFi escan request (3 s)");
+
+    // Use the driver's Scan() helper, not "scan" text command
+    if (!m_Wlan.Scan ())
+    {
+        m_Logger.Write (FromKernel, LogError, "Scan() failed");
+        return;
+    }
+
+    // Give the firmware some time to finish (BCM43436 is slower)
+    m_Timer.MsDelay (3000);
+
+    HandleScanResults ();
+}
+</code></pre>
+
+<h4>Reading back the raw scan buffer</h4>
+
+<pre><code>void CKernel::HandleScanResults ()
+{
+    unsigned length = 0;
+
+    if (!m_Wlan.ReceiveScanResult (m_ScanBuffer, &amp;length))
+    {
+        m_Logger.Write (FromKernel, LogWarning, "No scan result available");
+        return;
+    }
+
+    m_Logger.Write (FromKernel, LogNotice,
+                    "Scan result received (%u bytes)", length);
+
+    // For now just hex-dump some bytes
+    unsigned dumpLen = length &lt; 128 ? length : 128;
+
+    CString header;
+    header.Format ("Raw scan dump (%u bytes):", dumpLen);
+    m_Logger.Write (FromKernel, LogNotice, (const char *) header);
+
+    CString hexLine;
+    for (unsigned i = 0; i &lt; dumpLen; i++)
+    {
+        CString byteStr;
+        byteStr.Format ("%02X ", m_ScanBuffer[i]);
+        hexLine.Append ((const char *) byteStr);
+
+        if ((i % 16) == 15)
+        {
+            m_Logger.Write (FromKernel, LogNotice, (const char *) hexLine);
+            hexLine = "";
+        }
+    }
+
+    if (hexLine.GetLength () &gt; 0)
+    {
+        m_Logger.Write (FromKernel, LogNotice, (const char *) hexLine);
+    }
+
+    // Dummy network list for now
+    SWiFiNetwork list[1];
+    strncpy (list[0].ssid, "RAW_SCAN_BUFFER", sizeof list[0].ssid);
+    list[0].ssid[sizeof list[0].ssid - 1] = '\0';
+    list[0].rssi = 0;
+
+    PrintNetworkList (list, 1);
+}
+</code></pre>
+
+<p>Later you can replace the dummy list with real parsing of the scan structure.</p>
+
+<h4>Printing the list</h4>
+
+<pre><code>void CKernel::PrintNetworkList (const SWiFiNetwork *pList, unsigned count)
+{
+    m_Logger.Write (FromKernel, LogNotice, "---- WiFi Networks ----");
+
+    if (count == 0)
+    {
+        m_Logger.Write (FromKernel, LogNotice, "No networks parsed");
+        return;
+    }
+
+    for (unsigned i = 0; i &lt; count; i++)
+    {
+        m_Logger.Write (FromKernel, LogNotice,
+                        "%u: SSID=\"%s\" RSSI=%d",
+                        i,
+                        pList[i].ssid,
+                        pList[i].rssi);
+    }
+}
+</code></pre>
+
+<hr />
+
+<h2>3. The Makefile – linking the right libraries</h2>
+
+<p>Our first big problem: the linker complained about missing symbols like
+<code>CBcm4343Device::Initialize</code>, <code>CNetQueue</code>, <code>CScheduler</code>, <code>CTask</code>.</p>
+
+<p>Reason: we only linked <code>libcircle.a</code> but not the add-on and networking libraries.</p>
+
+<h3>Final working <code>Makefile</code></h3>
+
+<pre><code># Point to the Circle framework
+CIRCLEHOME = ../../circle
+
+OBJS = main.o kernel.o
+
+# Order matters: more specific libs first, base last.
+LIBS = \
+    $(CIRCLEHOME)/addon/fatfs/libfatfs.a \
+    $(CIRCLEHOME)/addon/SDCard/libsdcard.a \
+    $(CIRCLEHOME)/addon/wlan/libwlan.a \
+    $(CIRCLEHOME)/lib/net/libnet.a \
+    $(CIRCLEHOME)/lib/sched/libsched.a \
+    $(CIRCLEHOME)/lib/libcircle.a
+
+include $(CIRCLEHOME)/Rules.mk
+-include $(DEPS)
+</code></pre>
+
+<div class="note">
+  <strong>Why this order?</strong><br />
+  Static libraries are like toolboxes. The linker scans them from left to right
+  and only pulls tools that are needed. If a toolbox depends on tools in another
+  box, it should appear earlier in the list.
+</div>
+
+<h3>Building the libraries</h3>
+
+<p>Inside <code>circle/</code> we must build the core libs and add-ons:</p>
+
+<pre><code>cd circle
+./makeall               # builds core libs (libcircle, libnet, libsched, ...)
+
+cd addon/fatfs
+make
+
+cd addon/SDCard
+make
+
+cd addon/wlan
+./makeall               # builds libwlan.a
+</code></pre>
+
+<hr />
+
+<h2>4. WiFi Firmware on SD Card</h2>
+
+<p>The WiFi chip has no built-in brain. It needs firmware loaded from SD card.</p>
+
+<h3>Folder on SD card</h3>
+
+<p>On the boot partition of the SD card (FAT32), we create:</p>
+
+<pre><code>/firmware/
+    brcmfmac43430-sdio.bin
+    brcmfmac43430-sdio.txt
+</code></pre>
+
+<h3>But Zero 2 W is BCM43436!</h3>
+
+<p>On Raspberry&nbsp;Pi OS, the real files are usually:</p>
+
+<pre><code>/lib/firmware/cypress/cyfmac43436-sdio.bin
+/lib/firmware/brcm/brcmfmac43436-sdio.txt
+</code></pre>
+
+<p>Circle still expects the <code>43430</code> names, so we copy and rename:</p>
+
+<ol>
+  <li>Copy <code>cyfmac43436-sdio.bin</code> → <code>brcmfmac43430-sdio.bin</code>.</li>
+  <li>Copy <code>brcmfmac43436-sdio.txt</code> → <code>brcmfmac43430-sdio.txt</code>.</li>
+  <li>Place both in <code>/firmware</code> on the SD card.</li>
+</ol>
+
+<div class="ok">
+  When this is correct, you see messages like:<br />
+  <code>ether4330: firmware ready</code><br />
+  <code>ether4330: addr 2C:CF:67:FA:99:52</code><br />
+  and your MAC printed by the kernel.
+</div>
+
+<div class="warning">
+  If the files are missing or misnamed, you see:<br />
+  <code>wlan: File does not exist</code><br />
+  <code>wlan: can't find brcmfmac43430-sdio.bin</code><br />
+  <code>kernel: WLAN Initialize() FAILED</code>
+</div>
+
+<hr />
+
+<h2>5. Special Fix for Zero 2 W: ESCAN Event</h2>
+
+<p>Even after firmware started, we saw:</p>
+
+<pre><code>Sending WiFi escan request (3 s)
+No scan result available
+</code></pre>
+
+<p>Reason: BCM43436 uses an &ldquo;enhanced scan&rdquo; event called <strong>ESCAN</strong>.
+Circle’s driver listened only for old event types, so it ignored the results.</p>
+
+<h3>Patch in <code>ether4330.cpp</code></h3>
+
+<p>In <code>circle/addon/wlan/ether4330.cpp</code> we add support for <code>WLC_E_ESCAN_RESULT</code>.</p>
+
+<p>Somewhere near the top:</p>
+
+<pre><code>#define WLC_E_ESCAN_RESULT 69   // added for Zero2W
+</code></pre>
+
+<p>In the code that handles WiFi events (simplified example):</p>
+
+<pre><code>switch (event_type)
+{
+    case WLC_E_SCAN_COMPLETE:
+    case WLC_E_SCAN_RESULTS:
+    case WLC_E_ESCAN_RESULT:    // &lt;-- NEW
+        ScanResultReceived(pData, nLength);
+        break;
+
+    // other events...
+}
+</code></pre>
+
+<p>Then rebuild the WLAN add-on and the app:</p>
+
+<pre><code>cd circle/addon/wlan
+make clean
+make
+
+cd ../../app/zero2w_wifi_scan
+make clean
+make -j4
+</code></pre>
+
+<p>Now <code>ReceiveScanResult()</code> actually gets data.</p>
+
+<hr />
+
+<h2>6. Typical Problems We Hit (and How We Fixed Them)</h2>
+
+<h3>6.1 Linker errors – undefined reference</h3>
+
+<ul>
+  <li><strong>Missing CBcm4343Device symbols</strong> → add <code>addon/wlan/libwlan.a</code> to <code>LIBS</code>.</li>
+  <li><strong>Missing CNetQueue, CScheduler, CTask</strong> → add <code>lib/net/libnet.a</code> and <code>lib/sched/libsched.a</code>.</li>
+  <li><strong>SD:/ paths not working</strong> → add <code>addon/SDCard/libsdcard.a</code> and <code>addon/fatfs/libfatfs.a</code>.</li>
+</ul>
+
+<h3>6.2 Runtime assert from scheduler</h3>
+
+<p>Message:</p>
+
+<pre><code>scheduler.cpp(472): assertion failed: s_pThis != 0
+</code></pre>
+
+<p>Fix: add a global <code>CScheduler m_Scheduler;</code> in <code>CKernel</code>.</p>
+
+<h3>6.3 Firmware not found</h3>
+
+<p>Message:</p>
+
+<pre><code>wlan: File: SD:/firmware/brcmfmac43430-sdio.bin
+wlan: File does not exist
+wlan: can't find brcmfmac43430-sdio.bin
+</code></pre>
+
+<p>Fix: create <code>/firmware</code> folder on SD and place correctly named binary
+and txt files (renamed 43436 → 43430).</p>
+
+<h3>6.4 Command &quot;scan&quot; invalid</h3>
+
+<p>Message:</p>
+
+<pre><code>wlan: scan
+wlan: Invalid command
+</code></pre>
+
+<p>Fix: use <code>m_Wlan.Scan()</code> instead of <code>Control("scan")</code>.</p>
+
+<h3>6.5 No scan results even after Scan()</h3>
+
+<p>Message:</p>
+
+<pre><code>Sending WiFi escan request (3 s)
+No scan result available
+</code></pre>
+
+<p>Fix: patch Circle to handle <code>WLC_E_ESCAN_RESULT</code> event (ESCAN).</p>
+
+<hr />
+
+<h2>7. Mental Model – For Kids / Newbies</h2>
+
+<p>Imagine you’re building a toy walkie-talkie:</p>
+
+<ol>
+  <li><strong>Body of the toy</strong> → Raspberry Pi Zero 2 W.</li>
+  <li><strong>Basic life functions</strong> (see, blink, wait) → Circle framework.</li>
+  <li><strong>Radio module</strong> → WiFi chip + firmware files.</li>
+  <li><strong>Conductor</strong> → CScheduler keeps small workers (tasks) in order.</li>
+  <li><strong>Our program</strong> → a kid who says: &ldquo;Every 10 seconds, listen for who is talking!&rdquo;</li>
+</ol>
+
+<p>If any part is missing or not introduced properly, the toy doesn’t work:</p>
+
+<ul>
+  <li>No firmware → radio is deaf.</li>
+  <li>No scheduler → workers panic.</li>
+  <li>Wrong command → radio says &ldquo;I don’t understand&rdquo;.</li>
+  <li>New chip (BCM43436) but old language in code → scan results are ignored.</li>
+</ul>
+
+<hr />
+
+<h2>8. Where to Go Next</h2>
+
+<p>From here you can:</p>
+
+<ul>
+  <li>Parse the raw scan buffer to extract real SSIDs and RSSI values.</li>
+  <li>Draw a simple menu of WiFi networks on screen.</li>
+  <li>Sort networks by signal strength.</li>
+  <li>Later: connect to a network and open sockets using Circle’s networking stack.</li>
+</ul>
+
+<p>The important part: you now understand not just &ldquo;copy/paste code&rdquo;, but also:</p>
+
+<ul>
+  <li>How libraries and link order work.</li>
+  <li>Why the scheduler is needed.</li>
+  <li>How firmware files live on SD card.</li>
+  <li>How different chips (43430 vs 43436) can break assumptions.</li>
+  <li>How to debug problems step by step using log messages on screen.</li>
+</ul>
+
+<p>That’s exactly how real bare-metal and driver bring-up work in the field.</p>
+
+</body>
+</html>
